@@ -314,4 +314,70 @@ describe("ColonyDO", () => {
         expect(snapshot.tally!.forageDeparts).toBeGreaterThanOrEqual(departsBefore);
         ws.close();
     });
+
+    // NOT RUN when written: @cloudflare/vitest-pool-workers wasn't installed. Run `npm run test:worker`.
+    describe("when the colony dies out", () => {
+        // Kills every ant, like the last one dying.
+        async function killEveryAnt(stub: DurableObjectStub) {
+            await runInDurableObject(stub, (instance) => {
+                const self = instance as unknown as { colony: { ants: Map<string, unknown> } };
+                self.colony = { ...self.colony, ants: new Map() };
+            });
+        }
+
+        it("Hello carries an opaque colonyEpoch that survives eviction", async () => {
+            const stub = env.COLONY.get(env.COLONY.idFromName(`test-epoch-${crypto.randomUUID()}`));
+            const first = await connect(stub);
+            const hello = (await first.next()) as Hello;
+            expect(typeof hello.colonyEpoch).toBe("string");
+            expect(hello.colonyEpoch.length).toBeGreaterThan(0);
+            first.ws.close();
+
+            await forceSave(stub);
+            const revived = await evict(stub);
+            const second = await connect(revived);
+            expect(((await second.next()) as Hello).colonyEpoch).toBe(hello.colonyEpoch);
+            second.ws.close();
+        });
+
+        it("founds a new colony and restarts every watching viewer with a new Hello and Snapshot", async () => {
+            const stub = env.COLONY.get(env.COLONY.idFromName(`test-extinct-${crypto.randomUUID()}`));
+            const { ws, next } = await connect(stub);
+            const before = (await next()) as Hello;
+            await next(); // snapshot
+            await rewindClock(stub, 60_000);
+            await runDurableObjectAlarm(stub); // a normal batch first, so the sim has moved on
+            await next();
+
+            await killEveryAnt(stub);
+            await runDurableObjectAlarm(stub);
+
+            const after = (await next()) as Hello;
+            expect(after.kind).toBe("hello");
+            expect(after.colonyEpoch).not.toBe(before.colonyEpoch);
+            const snapshot = (await next()) as Snapshot;
+            expect(snapshot.kind).toBe("snapshot");
+            expect(snapshot.data.ants.length).toBeGreaterThan(0);
+            expect(snapshot.data.simTime).toBeLessThan(5);
+            expect(snapshot.tally?.births).toBe(0);
+            ws.close();
+        });
+
+        it("founds a new colony during an idle alarm, and the next viewer sees it from the start", async () => {
+            const stub = env.COLONY.get(env.COLONY.idFromName(`test-extinct-idle-${crypto.randomUUID()}`));
+            const first = await connect(stub);
+            const oldEpoch = ((await first.next()) as Hello).colonyEpoch;
+            first.ws.close();
+
+            await killEveryAnt(stub);
+            await runDurableObjectAlarm(stub);
+
+            const second = await connect(stub);
+            const hello = (await second.next()) as Hello;
+            const snapshot = (await second.next()) as Snapshot;
+            expect(hello.colonyEpoch).not.toBe(oldEpoch);
+            expect(snapshot.data.ants.length).toBeGreaterThan(0);
+            second.ws.close();
+        });
+    });
 });

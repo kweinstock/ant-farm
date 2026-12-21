@@ -44,7 +44,7 @@ describe("serialize", () => {
         const keys = Object.keys(encodeState(createInitialState(1))).sort();
         expect(keys).toEqual(
             ["ants", "brood", "climateOverride", "corpses", "env", "foodStore", "grid", "heirs", "nest", "nextAntId",
-             "nextBroodId", "nextCorpseId", "queenId", "rngSeed", "seq", "simTime", "surface", "surnameQueue"].sort());
+             "nameSeed", "nextBroodId", "nextCorpseId", "queenId", "rngSeed", "seq", "simTime", "surface", "surnameQueue"].sort());
     });
 
     it("keeps the surname queue and heirs through a save and load", () => {

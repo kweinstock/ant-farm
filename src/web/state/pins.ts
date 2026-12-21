@@ -106,6 +106,8 @@ export type PinStore = {
     // Pin if not pinned (up to MAX_PINS), unpin if pinned. Returns whether it is pinned afterwards.
     toggle: (id: AntId) => boolean;
     remove: (id: AntId) => void;
+    // Forget every pin: the colony they belonged to is gone. Returns how many there were.
+    clear: () => number;
     // Call with each new colony state. Returns true if the pinned ids changed.
     update: (state: ColonyState) => boolean;
     subscribe: (listener: () => void) => void;
@@ -154,6 +156,11 @@ export function createPinStore(storage: PinStorage | undefined = browserStorage(
             if (set.ids.includes(id)) {
                 commit({ ids: set.ids.filter((pinned) => pinned !== id), pendingSince: set.pendingSince });
             }
+        },
+        clear: () => {
+            const count = set.ids.length;
+            commit({ ids: [], pendingSince: {} });
+            return count;
         },
         update: (state) => {
             const result = updatePins(state, set, firstLook);

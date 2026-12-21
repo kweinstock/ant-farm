@@ -14,6 +14,11 @@
 //   idle (no sockets)     every IDLE_ALARM_MS (2 min): run the whole gap in
 //                         one go (<= MAX_RUN_TICKS), no snapshots/diffs, save,
 //                         then sleep (the object is evicted until the next alarm)
+// EXTINCTION: when the last ant dies the object founds a new colony from a fresh
+// random seed (worker/rollover.ts) and starts it at tick 0, so the farm keeps
+// cycling. Every connected viewer is sent a new Hello (with a new colonyEpoch)
+// and Snapshot instead of diffs, and the lifetime tally starts over.
+//
 // The first viewer after an idle stretch is snapped to the present: the
 // backlog is run BEFORE their snapshot is built. Later viewers get the current
 // snapshot with no catch-up (see fetch()).
@@ -25,10 +30,9 @@ import { registerConnection, unregisterConnection } from "./connections";
 import { broadcastBatch, computeDiff } from "./broadcast";
 import { ticksToRun, replayStartMs } from "./loop";
 import { loadSnapshot, saveSnapshot } from "./persistence";
+import { isExtinct, newColonySeed, newColonyEpoch } from "./rollover";
 import { emptyTally, addTick, statEvents, type Tally } from "../shared/tally";
 import { encodePheromones, encodeNest } from "../shared/wire-world";
-
-const COLONY_SEED = 12345;
 
 export class ColonyDO extends DurableObject<Env> {
     // Both assigned inside blockConcurrencyWhile (they need an async storage
@@ -42,6 +46,11 @@ export class ColonyDO extends DurableObject<Env> {
     // Advanced on every tick we run, including idle and replayed ones, and saved
     // with the colony so the totals survive an eviction.
     private tally: Tally = emptyTally();
+    // Opaque id of the current colony; changes when a new one is founded. Sent in Hello.
+    private epoch!: string;
+    // Set when a colony died out and a new one began during advance(); the caller
+    // then resyncs every viewer instead of sending frames. See takeRollover().
+    private rolledOver = false;
 
     constructor(ctx: DurableObjectState, env: Env) {
         super(ctx, env);
@@ -51,9 +60,11 @@ export class ColonyDO extends DurableObject<Env> {
             if (saved) {
                 this.colony = saved.state;
                 this.tally = saved.tally;
+                this.epoch = saved.epoch ?? newColonyEpoch();
                 this.lastTickMs = replayStartMs(saved.lastTickMs, Date.now());
             } else {
-                this.colony = createInitialState(COLONY_SEED);
+                this.colony = createInitialState(newColonySeed());
+                this.epoch = newColonyEpoch();
                 this.lastTickMs = Date.now();
             }
             // Hibernated sockets can outlive an eviction but now disagree with
@@ -113,6 +124,9 @@ export class ColonyDO extends DurableObject<Env> {
                 }
                 await this.ctx.storage.setAlarm(Date.now() + ALARM_MS);
             }
+            // This viewer gets the current colony's Hello + Snapshot just below, so a
+            // rollover during the catch-up needs no separate resync.
+            this.rolledOver = false;
 
             this.ctx.acceptWebSocket(server);
             this.sendHelloAndSnapshot(server);
@@ -137,6 +151,7 @@ export class ColonyDO extends DurableObject<Env> {
             kind: "hello",
             protocolVersion: PROTOCOL_VERSION,
             colonyId: "global-colony",
+            colonyEpoch: this.epoch,
             simTime: this.colony.simTime,
             tickMs: TICK_MS,
         };
@@ -167,7 +182,12 @@ export class ColonyDO extends DurableObject<Env> {
             const frames = this.advance(ticks, watched);
 
             if (watched) {
-                broadcastBatch(this.ctx, frames);
+                if (this.takeRollover()) {
+                    // A new colony: the viewers' frames no longer apply. Start them over.
+                    this.resyncViewers();
+                } else {
+                    broadcastBatch(this.ctx, frames);
+                }
                 if (this.ticksSinceSave >= SAVE_EVERY_TICKS) await this.save();
             } else {
                 await this.save(); // about to be evicted: persist every idle alarm
@@ -182,6 +202,38 @@ export class ColonyDO extends DurableObject<Env> {
         return this.ctx.getWebSockets().some((ws) => ws !== excluding && ws.readyState === WebSocket.OPEN);
     }
 
+    private takeRollover(): boolean {
+        const rolled = this.rolledOver;
+        this.rolledOver = false;
+        return rolled;
+    }
+
+    // Hello + Snapshot to every open socket, like the constructor does for sockets that
+    // survive an eviction. Per-socket try/catch: one dead socket must not stop the rest.
+    private resyncViewers(): void {
+        for (const ws of this.ctx.getWebSockets()) {
+            try {
+                this.sendHelloAndSnapshot(ws);
+                registerConnection(ws, { lastAckedSeq: this.colony.seq });
+            } catch (error) {
+                console.error("[ColonyDO] couldn't resync a socket after a new colony began:", error);
+            }
+        }
+    }
+
+    // The last ant is gone: found a new colony from a fresh seed. The new colony
+    // starts now, at tick 0, rather than replaying the rest of this run.
+    private startNewColony(): void {
+        console.log("[ColonyDO] colony died out; founding a new one");
+        this.colony = createInitialState(newColonySeed());
+        this.tally = emptyTally();
+        this.epoch = newColonyEpoch();
+        this.lastTickMs = Date.now();
+        // Have the next watched alarm save it (idle alarms always do).
+        this.ticksSinceSave = SAVE_EVERY_TICKS;
+        this.rolledOver = true;
+    }
+
     // Runs `ticks` ticks; builds per-tick Diffs only when someone will receive them.
     private advance(ticks: number, collectFrames: boolean): Diff[] {
         const frames: Diff[] = [];
@@ -192,6 +244,10 @@ export class ColonyDO extends DurableObject<Env> {
             const result = step(this.colony, 1);
             this.colony = result.state;
             addTick(this.tally, result.events, foodBefore, this.colony.foodStore.amount);
+            if (isExtinct(this.colony)) {
+                this.startNewColony();
+                return [];
+            }
             if (prev) {
                 const next = toSnapshot(this.colony);
                 const frame = computeDiff(prev, next);
@@ -213,7 +269,7 @@ export class ColonyDO extends DurableObject<Env> {
     }
 
     private async save(): Promise<void> {
-        await saveSnapshot(this.ctx.storage, this.colony, this.lastTickMs, this.tally);
+        await saveSnapshot(this.ctx.storage, this.colony, this.lastTickMs, this.tally, this.epoch);
         this.ticksSinceSave = 0;
     }
     

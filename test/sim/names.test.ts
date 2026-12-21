@@ -3,10 +3,19 @@ import { createInitialState, type ColonyState } from "../../src/sim/state";
 import { step } from "../../src/sim";
 import {
     givenNameFor, founderSurname, fullName, surnameOf, queueSurname, claimSurname,
-    SURNAME_QUEUE_CAP, HEIRS_CAP,
+    SURNAME_QUEUE_CAP, HEIRS_CAP, QUEEN_LINEAGE_SHARE,
 } from "../../src/sim/names/generator";
 import { SURNAMES } from "../../src/sim/names/wordlists";
 import { STARTER_WORKER_COUNT } from "../../src/sim/params";
+
+const SEED = 12345;
+// The first ids whose roll is NOT the queen's line, so inheritance tests are deterministic.
+function pickNonQueen(prefix: string): string {
+    for (let i = 0; ; i++) {
+        const id = `${prefix}-${i}`;
+        if (claimSurname([{ deadId: "x", surname: "Probe" }], {}, id, SEED).surname === "Probe") return id;
+    }
+}
 
 describe("names: generator", () => {
     it("is a pure function of the ant id", () => {
@@ -18,25 +27,39 @@ describe("names: generator", () => {
 
     it("has enough surnames for every founder to start a distinct line", () => {
         expect(SURNAMES.length).toBeGreaterThan(STARTER_WORKER_COUNT + 1);
-        const founders = new Set(Array.from({ length: STARTER_WORKER_COUNT + 1 }, (_, i) => founderSurname(i)));
+        const founders = new Set(Array.from({ length: STARTER_WORKER_COUNT + 1 }, (_, i) => founderSurname(12345, i)));
         expect(founders.size).toBe(STARTER_WORKER_COUNT + 1);
     });
 
-    it("an empty queue gives the queen's founding surname and no heir", () => {
-        const claim = claimSurname([], {}, "ant-50");
-        expect(claim.surname).toBe(founderSurname(0));
-        expect(claim.heirs).toEqual({});
+    it("founder surnames depend on the seed", () => {
+        expect(founderSurname(1, 0)).toBe(founderSurname(1, 0));
+        const queens = new Set(Array.from({ length: 20 }, (_, seed) => founderSurname(seed, 0)));
+        expect(queens.size).toBeGreaterThan(5);
+    });
+
+    it("an empty queue gives varied surnames, and the queen's line is a minority", () => {
+        const seed = 12345;
+        const queen = founderSurname(seed, 0);
+        const claims = Array.from({ length: 500 }, (_, i) => claimSurname([], {}, `ant-${i}`, seed));
+        for (const c of claims) expect(c.heirs).toEqual({});
+        const counts = new Map<string, number>();
+        for (const c of claims) counts.set(c.surname, (counts.get(c.surname) ?? 0) + 1);
+        const queenShare = (counts.get(queen) ?? 0) / claims.length;
+        expect(queenShare).toBeGreaterThan(QUEEN_LINEAGE_SHARE / 2);
+        expect(queenShare).toBeLessThan(0.35);
+        expect(Math.max(...[...counts.entries()].filter(([n]) => n !== queen).map(([, c]) => c))).toBeLessThan(15);
+        expect(counts.size).toBeGreaterThan(100);
     });
 
     it("the next claim takes the oldest dead ant's surname and becomes its heir", () => {
         let queue = queueSurname([], "ant-1", "Ada Barrow");
         queue = queueSurname(queue, "ant-2", "Bea Cobb");
-        const first = claimSurname(queue, {}, "ant-50");
+        const first = claimSurname(queue, {}, pickNonQueen("ant-50"), SEED);
         expect(first.surname).toBe("Barrow");
-        expect(first.heirs).toEqual({ "ant-1": "ant-50" });
-        const second = claimSurname(first.queue, first.heirs, "ant-51");
+        expect(Object.keys(first.heirs)).toEqual(["ant-1"]);
+        const second = claimSurname(first.queue, first.heirs, pickNonQueen("ant-51"), SEED);
         expect(second.surname).toBe("Cobb");
-        expect(second.heirs).toEqual({ "ant-1": "ant-50", "ant-2": "ant-51" });
+        expect(Object.keys(second.heirs)).toEqual(["ant-1", "ant-2"]);
     });
 
     it("the queue and the heirs map stay bounded, dropping the oldest", () => {
@@ -47,11 +70,11 @@ describe("names: generator", () => {
 
         let heirs: Record<string, string> = {};
         for (let i = 0; i < HEIRS_CAP + 10; i++) {
-            heirs = claimSurname([{ deadId: `dead-${i}`, surname: "Barrow" }], heirs, `new-${i}`).heirs;
+            heirs = claimSurname([{ deadId: `dead-${i}`, surname: "Barrow" }], heirs, pickNonQueen(`new-${i}`), SEED).heirs;
         }
         expect(Object.keys(heirs).length).toBe(HEIRS_CAP);
         expect(heirs["dead-0"]).toBeUndefined();
-        expect(heirs[`dead-${HEIRS_CAP + 9}`]).toBe(`new-${HEIRS_CAP + 9}`);
+        expect(heirs[`dead-${HEIRS_CAP + 9}`]).toMatch(new RegExp(`^new-${HEIRS_CAP + 9}-`));
     });
 });
 

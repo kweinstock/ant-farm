@@ -4,8 +4,10 @@
 // SURNAMES must stay longer than STARTER_WORKER_COUNT + 1 (the queen): each
 // founder starts its own surname line (generator.ts's founderSurname), and a
 // list shorter than the founder count would repeat surnames on day one.
-// Appending is safe; REORDERING or removing entries changes every name the
-// generator hands out, so existing colonies' saved names stop matching.
+// Names are picked by hashing the colony's seed and ant ids, so ANY edit to
+// either list (adding, reordering, removing) changes the names of a given
+// seed. Names are cosmetic and saved with each ant, so existing ants keep
+// theirs; only newly hatched ants and new colonies see the change.
 
 export const GIVEN_NAMES: readonly string[] = [
     "Alfie", "Archie", "Arthur", "Barney", "Basil", "Benny", "Bernie", "Billy", "Bobby", "Bodie",
@@ -37,7 +39,25 @@ export const GIVEN_NAMES: readonly string[] = [
     "Goldie", "Gracie", "Greta", "Gwen", "Hattie", "Hazel", "Heidi", "Iris", "Ivy", "Janie",
     "Jenny", "Josie", "Judy", "Kitty", "Lacy", "Lana", "Lena", "Lily", "Lola", "Lucy",
     "Mabel", "Maisie", "Maggie", "Millie", "Minnie", "Molly", "Nancy", "Nellie", "Nora", "Olive",
-    "Penny", "Polly", "Posie", "Rosie", "Ruby", "Sally", "Sophie", "Stella", "Susie", "Tilly"
+    "Penny", "Polly", "Posie", "Rosie", "Ruby", "Sally", "Sophie", "Stella", "Susie", "Tilly",
+    "Admiral", "Antoinette", "Apple", "Bartholomew", "Biscuit", "Bingo", "Bubbles", "Buttons",
+    "Cheddar", "Cinnamon", "Clementine", "Cookie", "Cricket", "Dumpling", "Ebenezer", "Eclair",
+    "Fennel", "Fidget", "Fiona", "Flapjack", "Fudge", "Ginger", "Gumbo", "Gnocchi",
+    "Hiccup", "Huckleberry", "Jellybean", "Jiggs", "Kernel", "Kiwi", "Lenore", "Licorice",
+    "Mango", "Marshmallow", "Meatball", "Mochi", "Mortimer", "Mulligan", "Muffin", "Nacho",
+    "Noodle", "Nugget", "Olga", "Pancake", "Peanut", "Pepper", "Pickle", "Pierogi",
+    "Pistachio", "Pretzel", "Pudding", "Pumpkin", "Radish", "Ravioli", "Rhubarb", "Rutabaga",
+    "Saffron", "Scooter", "Sesame", "Sprout", "Squash", "Sundae", "Taffy", "Tater",
+    "Toffee", "Truffle", "Turnip", "Waffle", "Walnut", "Wasabi", "Wendell", "Zucchini",
+    "Zelda", "Zippy", "Bartleby", "Cornelius", "Ferdinand", "Gertrude", "Horatio", "Ignatius",
+    "Jethro", "Lucinda", "Mildred", "Napoleon", "Octavia", "Prudence", "Quentin", "Rosalind",
+    "Thaddeus", "Ursula", "Valentino", "Winifred", "Wolfgang", "Yolanda", "Zebediah", "Biff",
+    "Boomer", "Chuckles", "Clank", "Dizzy", "Dot", "Fizz", "Giggles", "Gadget",
+    "Hopper", "Jitters", "Kooky", "Lumpy", "Mumbles", "Noodles", "Oddball", "Pogo",
+    "Quirk", "Rascal", "Scamp", "Snickers", "Squeaks", "Tumbleweed", "Waddle", "Wobbles",
+    "Zonk", "Agatha", "Beatrix", "Dorothea", "Eunice", "Florence", "Genevieve", "Harriet",
+    "Imogen", "Josephine", "Lavinia", "Marigold", "Norma", "Ophelia", "Petunia", "Roxanne",
+    "Tabitha", "Violet", "Wilhelmina"
 ]
 
 export const SURNAMES: readonly string[] = [
@@ -45,5 +65,31 @@ export const SURNAMES: readonly string[] = [
     "Nibbles", "Doodle", "Beans", "Button", "Biscuit", "Duck", "Yuck", "Pebble", "Dusty", "Tumbles", 
     "Keys", "Crawley", "Stumbles", "Grubbs", "Buggs", "McTiny", "Footman", "Teenyson", "Wemberly", "Fizzlebottom", 
     "Winkle", "Pockett", "Thimble", "Tibbles", "Quibble", "Pips", "Wobbleton", "Dobbins", "Muddle", "Tinker",
-    "Snodgrass", "Niblet", "Pumpernickel", "Figgins", "Wainscot", "Sprocket", "Wicket", "Featherstone", "Honeywell", "Dinglewood"
+    "Snodgrass", "Niblet", "Pumpernickel", "Figgins", "Wainscot", "Sprocket", "Wicket", "Featherstone", "Honeywell", "Dinglewood",
+    "Antwhistle", "Applebottom", "Bumblefoot", "Crumpet", "Cobblestone", "Crinkle", "Dingleberry", "Dribble",
+    "Fiddlesticks", "Flapdoodle", "Fuzzbucket", "Gigglesworth", "Gobbledy", "Grumbly", "Hodgepodge", "Hullabaloo",
+    "Jellybottom", "Jibberjab", "Kerfuffle", "Knucklebone", "Lollygag", "Mumblecrust", "Muffinton", "Nitpick",
+    "Noodlesmith", "Oddsocks", "Pancakes", "Peabody", "Pennywhistle", "Pinchpenny", "Pipsqueak", "Plunkett",
+    "Poppycock", "Quackenbush", "Ragamuffin", "Razzle", "Rumblebelly", "Sidestep", "Skedaddle", "Snickerdoodle",
+    "Sniffle", "Squiggle", "Stinkerton", "Tiptoe", "Toodle", "Tricklebottom", "Twiddle", "Umbrage",
+    "Waddington", "Whirligig", "Whistlestop", "Wigglesworth", "Yodel", "Zigzag", "Zipperton", "Crumbly",
+    "Breadcrumb", "Sugarbottom", "Butterworth", "Cakewalk", "Cupcake", "Dewdrop", "Dumplin", "Gingersnap",
+    "Gravy", "Hazelnut", "Jamison", "Kettleby", "Lintfoot", "Marmalade", "Meatloaf", "Molasses",
+    "Muddypaws", "Nutmeg", "Oatmeal", "Pepperpot", "Piccalilli", "Porridge", "Pottage", "Rasberry",
+    "Sprinkles", "Strudel", "Sweetpea", "Teacake", "Treacle", "Twinkletoes", "Waffleton", "Whiskers",
+    "Buckwheat", "Applegate", "Ballpoint", "Bellwether", "Bramblewick", "Brightside", "Bunsen", "Cheeseman",
+    "Clodhopper", "Cobweb", "Copperpot", "Cranberry", "Crookshank", "Daffodil", "Dapplewick", "Dillydally",
+    "Doolittle", "Eggbert", "Fiddlefoot", "Fiddlehead", "Flimflam", "Footsie", "Fumblefinger", "Gadabout",
+    "Gumdrop", "Gumboot", "Haberdash", "Hobnob", "Honeybun", "Hopscotch", "Humdinger", "Itchy",
+    "Jangles", "Jumblewood", "Kettlewell", "Kindlefoot", "Knickerbocker", "Lightfoot", "Littlewood", "Lopsided",
+    "Mapleton", "Merriweather", "Mildew", "Mosscrop", "Mudpie", "Nettlebed", "Nimblewick", "Noggin",
+    "Oddfellow", "Parsnip", "Pitterpatter", "Pocketwatch", "Puddingstone", "Quilter", "Rattlebag", "Ripplefoot",
+    "Rumpus", "Sawdust", "Scrumptious", "Shortcake", "Snuffles", "Spindleshanks", "Stickyfingers", "Stubbs",
+    "Thistledown", "Tiddlywinks", "Tumblebrook", "Underfoot", "Wobblebottom", "Woolgather", "Wrinkleton", "Yammer",
+    "Zephyr", "Bumbershoot", "Dandelion", "Daredevil", "Finnegan", "Frostbite", "Galoshes", "Grasshopper",
+    "Hickory", "Inkwell", "Jitterbug", "Lamplighter", "Mudskipper", "Nightcrawler", "Peppercorn", "Quicksilver",
+    "Rooftop", "Sixpence", "Tadpole", "Underhill", "Windlass", "Applejack", "Bellyflop", "Crackerjack",
+    "Dewberry", "Feathertop", "Goosebump", "Hardtack", "Jamboree", "Kidney", "Lunchbox", "Mossback",
+    "Nutcracker", "Overbite", "Pumpernickle", "Rubberneck", "Saltlick", "Tinfoil", "Upstart", "Velvetfoot",
+    "Whippersnapper", "Yellowbelly"
 ]

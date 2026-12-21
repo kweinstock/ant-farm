@@ -52,6 +52,8 @@ import { mountNavBar } from "./ui/nav-bar";
 import { mountPinnedTray } from "./ui/pinned-tray";
 import { mountLoadingScreen } from "./ui/loading-screen";
 import { createPinStore } from "./state/pins";
+import { noteColony, browserEpochStorage } from "./state/colony-epoch";
+import { mountNewColonyNotice } from "./ui/new-colony-notice";
 import { ColonyStreamClient, colonyStreamUrl } from "./net/socket";
 import { PROTOCOL_VERSION } from "../shared/constants";
 import { colonyStateFromSnapshot } from "./net/remote-state";
@@ -298,11 +300,28 @@ if (SOURCE === "local") {
     const loading = mountLoadingScreen(viewsContainer);
     // True once the live stream is flowing for the current connection.
     let live = false;
+    // A different colony from the one this browser last saw: set by Hello, acted on
+    // when its Snapshot arrives (stats and interpolation restart), and the popup
+    // appears once the loading screen is gone.
+    const newColonyNotice = mountNewColonyNotice(viewsContainer);
+    let colonyChanged = false;
+    let noticePending = false;
+    let noticeClearedPins = false;
 
     const client = new ColonyStreamClient(colonyStreamUrl(), {
         onHello: (hello) => {
             console.log(`[ant-farm] connected: protocol v${hello.protocolVersion}, colony "${hello.colonyId}"`);
             loading.show("loading");
+            const verdict = noteColony(browserEpochStorage(), hello.colonyEpoch, pins.ids().length > 0);
+            if (verdict === "changed") {
+                // Old pins and the open ant card point at ants that no longer exist
+                // (ids restart in a new colony), so drop them before anything resolves.
+                noticeClearedPins = pins.clear() > 0 || noticeClearedPins;
+                antCard.select(undefined);
+                scene.exitFocus();
+                colonyChanged = true;
+                noticePending = true;
+            }
         },
         onUpdate: (snapshot, events, tally) => {
             // Got the colony's state, but the ants only move once live frames
@@ -310,11 +329,18 @@ if (SOURCE === "local") {
             if (!live) loading.show("syncing");
             const stateBeforeThisUpdate = state;
             state = colonyStateFromSnapshot(baseState, snapshot);
+            const firstLookAtNewColony = colonyChanged && tally !== undefined;
+            if (firstLookAtNewColony) {
+                // First look at the new colony: forget the old one's history (and
+                // below, don't glide ants between two colonies' reused ids).
+                colonyChanged = false;
+                Object.assign(stats, createTuningStats(state));
+            }
             // Snapshot (connect / resync): start the cumulative counters from the
             // colony's lifetime totals. Frames: their events keep counting.
             if (tally) applyTally(stats, tally, state);
             updateTuningStats(stats, state, events);
-            prevState = stateBeforeThisUpdate;
+            prevState = firstLookAtNewColony ? undefined : stateBeforeThisUpdate;
             tickStartTime = performance.now();
             // Only ever called with real colony data (never the placeholder state
             // above), because the first look drops pins whose ant is gone.
@@ -324,6 +350,11 @@ if (SOURCE === "local") {
         onLive: () => {
             live = true;
             loading.hide();
+            if (noticePending) {
+                noticePending = false;
+                newColonyNotice.show(noticeClearedPins);
+                noticeClearedPins = false;
+            }
         },
         onProtocolMismatch: (serverVersion) => {
             console.error(`[ant-farm] protocol mismatch: client v${PROTOCOL_VERSION}, server v${serverVersion}. Reload to pick up the new client.`);

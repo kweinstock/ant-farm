@@ -9,6 +9,9 @@ export interface Hello {
     kind: "hello";
     protocolVersion: number;
     colonyId: string;
+    // Opaque id of the colony being streamed. It changes when a colony dies out and a
+    // new one is founded: the viewer's browser compares it with the one it last saw.
+    colonyEpoch: string;
     simTime: number;
     tickMs: number;
 }

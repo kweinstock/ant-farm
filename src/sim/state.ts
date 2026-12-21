@@ -71,6 +71,7 @@ export type ColonyState = {
     corpses: Corpse[];
     nextCorpseId: number;
     foodStore: { amount: number; capacity: number };
+    nameSeed: number; // fixed for the colony's life; every name derives from it (names/generator.ts)
     surnameQueue: SurnameVacancy[];
     heirs: Record<AntId, AntId>;
     climateOverride?: ClimateOverride;
@@ -104,7 +105,7 @@ export function createInitialState(seed: number, climateOverride?: ClimateOverri
     const queenId = `queen-ant-${nextAntId++}`;
     const queenChamber = chambersOf(nest, "QUEEN")[0];
     const queenStart: Position = queenChamber ? chamberCenter(queenChamber) : {x: 0, y: 0};
-    const queen = createQueen(queenId, fullName(givenNameFor(queenId), founderSurname(0)), queenStart, currentSeed)
+    const queen = createQueen(queenId, fullName(givenNameFor(queenId), founderSurname(seed, 0)), queenStart, currentSeed)
     currentSeed = queen.seed;
     ants.set(queenId, queen.ant);
 
@@ -112,7 +113,7 @@ export function createInitialState(seed: number, climateOverride?: ClimateOverri
 
     for (let i = 0; i < STARTER_WORKER_COUNT; i++) {
         const workerId = `ant-${nextAntId++}`;
-        const worker = createWorker(workerId, fullName(givenNameFor(workerId), founderSurname(i + 1)), commonTiles[i % commonTiles.length], currentSeed);
+        const worker = createWorker(workerId, fullName(givenNameFor(workerId), founderSurname(seed, i + 1)), commonTiles[i % commonTiles.length], currentSeed);
         currentSeed = worker.seed;
         ants.set(workerId, worker.ant);
     }
@@ -154,6 +155,7 @@ export function createInitialState(seed: number, climateOverride?: ClimateOverri
             amount: STARTING_FOOD_STORE,
             capacity: FOOD_STORE_CAP,
         },
+        nameSeed: seed,
         surnameQueue: [],
         heirs: {},
         climateOverride,

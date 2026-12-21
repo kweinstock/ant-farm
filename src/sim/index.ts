@@ -358,7 +358,7 @@ function singleTick(state: ColonyState): TickResult {
     let surnameQueue = currentState.surnameQueue;
     let heirs = currentState.heirs;
     for (const newAdult of broodResult.newAdults) {
-        const claim = claimSurname(surnameQueue, heirs, newAdult.id);
+        const claim = claimSurname(surnameQueue, heirs, newAdult.id, currentState.nameSeed);
         surnameQueue = claim.queue;
         heirs = claim.heirs;
         nextAntsAfterBrood.set(newAdult.id, { ...newAdult, name: fullName(givenNameFor(newAdult.id), claim.surname) });
